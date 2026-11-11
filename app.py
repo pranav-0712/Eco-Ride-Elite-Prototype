@@ -1,82 +1,94 @@
+"""EcoRide Elite: desktop carpool prototype (CustomTkinter UI)."""
+
 import customtkinter as ctk
 from tkinter import messagebox, ttk
+
+from ride_manager import RideError, RideManager
 
 ctk.set_appearance_mode("dark")
 ctk.set_default_color_theme("blue")
 
-class ElitePoolApp(ctk.CTk):
+# Common Pune locations offered in the route dropdowns (users can also type their own)
+COMMON_LOCATIONS = [
+    "Kothrud", "Hinjewadi Ph 1", "Hinjewadi Ph 3", "Shivajinagar",
+    "Baner", "Viman Nagar", "Pune Station", "Magarpatta City",
+    "Aundh", "Katraj", "Wakad", "Pimple Saudagar", "Kharadi",
+]
+
+
+class EcoRideApp(ctk.CTk):
     def __init__(self):
         super().__init__()
-        self.title("EcoRide Elite | Engineering Project Prototype")
+        self.title("EcoRide Elite | Smart Carpool Prototype")
         self.geometry("1200x800")
+        self.minsize(1000, 650)
 
-        self.available_rides = []
-        
-        # Expanded list of common Pune locations
-        self.common_locs = [
-            "Kothrud", "Hinjewadi Ph 1", "Hinjewadi Ph 3", "Shivajinagar", 
-            "Baner", "Viman Nagar", "Pune Station", "Magarpatta City", 
-            "Aundh", "Katraj", "Wakad", "Pimple Saudagar", "Kharadi"
-        ]
-
+        self.manager = RideManager()
         self.setup_ui()
 
+    # ---------- UI ----------
     def setup_ui(self):
         self.grid_columnconfigure(1, weight=1)
         self.grid_rowconfigure(0, weight=1)
 
-        # --- SIDEBAR (INPUTS) ---
+        # Sidebar (inputs)
         self.sidebar = ctk.CTkFrame(self, width=320, corner_radius=0)
         self.sidebar.grid(row=0, column=0, sticky="nsew")
-        
-        ctk.CTkLabel(self.sidebar, text="SMART POOL ENTRY", font=ctk.CTkFont(size=22, weight="bold")).pack(pady=20)
 
-        # Basic Info
+        ctk.CTkLabel(self.sidebar, text="SMART POOL ENTRY",
+                     font=ctk.CTkFont(size=22, weight="bold")).pack(pady=20)
+
         self.ent_name = self.create_input("Driver Name", "Jay Bhosale")
         self.ent_plate = self.create_input("Number Plate", "MH 12 XX 0000")
 
-        # ComboBox allows BOTH selecting from list AND typing custom locations
-        ctk.CTkLabel(self.sidebar, text="Origin (Type or Select)").pack(anchor="w", padx=20)
-        self.cb_origin = ctk.CTkComboBox(self.sidebar, values=self.common_locs, width=260)
-        self.cb_origin.pack(pady=(0, 10), padx=20)
-
-        ctk.CTkLabel(self.sidebar, text="Destination (Type or Select)").pack(anchor="w", padx=20)
-        self.cb_dest = ctk.CTkComboBox(self.sidebar, values=self.common_locs, width=260)
-        self.cb_dest.pack(pady=(0, 10), padx=20)
+        # ComboBoxes allow both picking from the list and typing a custom location
+        self.cb_origin = self.create_combo("Origin (Type or Select)", COMMON_LOCATIONS[0])
+        self.cb_dest = self.create_combo("Destination (Type or Select)", COMMON_LOCATIONS[1])
 
         self.ent_time = self.create_input("Departure Time", "09:00 AM")
-        self.ent_seats = self.create_input("Available Seats", "3")
+        self.ent_seats = self.create_input("Available Seats (1-8)", "3")
 
-        # Action Buttons
-        self.btn_add = ctk.CTkButton(self.sidebar, text="🚀 Post Ride", command=self.add_ride, fg_color="#2ecc71", height=45, font=ctk.CTkFont(weight="bold"))
-        self.btn_add.pack(pady=(20, 5), padx=20)
-        
-        self.btn_clear = ctk.CTkButton(self.sidebar, text="Clear All", command=self.clear_inputs, fg_color="transparent", border_width=1)
-        self.btn_clear.pack(pady=5, padx=20)
+        ctk.CTkButton(self.sidebar, text="🚀 Post Ride", command=self.add_ride,
+                      fg_color="#2ecc71", hover_color="#27ae60", height=45,
+                      font=ctk.CTkFont(weight="bold")).pack(pady=(20, 5), padx=20)
+        ctk.CTkButton(self.sidebar, text="Clear All", command=self.clear_inputs,
+                      fg_color="transparent", border_width=1).pack(pady=5, padx=20)
 
-        # --- MAIN DISPLAY ---
-        self.main_container = ctk.CTkFrame(self, fg_color="transparent")
-        self.main_container.grid(row=0, column=1, sticky="nsew", padx=20, pady=20)
+        # Main display
+        main = ctk.CTkFrame(self, fg_color="transparent")
+        main.grid(row=0, column=1, sticky="nsew", padx=20, pady=20)
 
-        ctk.CTkLabel(self.main_container, text="Live Carpool Network", font=ctk.CTkFont(size=26, weight="bold")).pack(anchor="w", pady=(0, 20))
+        ctk.CTkLabel(main, text="Live Carpool Network",
+                     font=ctk.CTkFont(size=26, weight="bold")).pack(anchor="w", pady=(0, 20))
 
-        # Modern Table Setup
+        self.style_table()
         cols = ("Driver", "Vehicle No.", "From", "To", "Time", "Seats", "Status")
-        self.tree = ttk.Treeview(self.main_container, columns=cols, show='headings')
-        
+        # "browse" mode allows only one selected row, so actions always target one ride
+        self.tree = ttk.Treeview(main, columns=cols, show="headings", selectmode="browse")
         for col in cols:
             self.tree.heading(col, text=col)
             self.tree.column(col, anchor="center", width=110)
-        
         self.tree.pack(fill="both", expand=True)
 
-        # Footer Actions
-        self.footer = ctk.CTkFrame(self.main_container, fg_color="transparent")
-        self.footer.pack(fill="x", pady=15)
+        footer = ctk.CTkFrame(main, fg_color="transparent")
+        footer.pack(fill="x", pady=15)
+        ctk.CTkButton(footer, text="✅ Book Seat", command=self.book_ride,
+                      fg_color="#2980b9", width=200).pack(side="left", padx=10)
+        ctk.CTkButton(footer, text="🔄 Toggle Status", command=self.toggle_status,
+                      fg_color="#f39c12", width=200).pack(side="left", padx=10)
+        ctk.CTkButton(footer, text="🗑️ Remove Ride", command=self.delete_ride,
+                      fg_color="#e74c3c", width=200).pack(side="right", padx=10)
 
-        ctk.CTkButton(self.footer, text="✅ Book Seat", command=self.book_ride, fg_color="#2980b9", width=200).pack(side="left", padx=10)
-        ctk.CTkButton(self.footer, text="🔄 Toggle Status", command=self.toggle_status, fg_color="#f39c12", width=200).pack(side="left", padx=10)
-        ctk.CTkButton(self.footer, text="🗑️ Remove Ride", command=self.delete_ride, fg_color="#e74c3c", width=200).pack(side="right", padx=10)
+    def style_table(self):
+        """Give the ttk table a dark theme so it matches the CustomTkinter window."""
+        style = ttk.Style(self)
+        style.theme_use("default")
+        style.configure("Treeview", background="#2b2b2b", foreground="white",
+                        fieldbackground="#2b2b2b", rowheight=30, borderwidth=0)
+        style.map("Treeview", background=[("selected", "#1f6aa5")])
+        style.configure("Treeview.Heading", background="#1f1f1f", foreground="white",
+                        relief="flat", font=("Segoe UI", 11, "bold"))
+        style.map("Treeview.Heading", background=[("active", "#333333")])
 
     def create_input(self, label, placeholder):
         ctk.CTkLabel(self.sidebar, text=label).pack(anchor="w", padx=20)
@@ -84,72 +96,85 @@ class ElitePoolApp(ctk.CTk):
         entry.pack(pady=(0, 10), padx=20)
         return entry
 
-    def add_ride(self):
-        # Fetching data from ComboBox and Entry
-        origin = self.cb_origin.get().strip()
-        dest = self.cb_dest.get().strip()
-        name = self.ent_name.get().strip()
-        plate = self.ent_plate.get().strip()
-        seats = self.ent_seats.get().strip()
+    def create_combo(self, label, default):
+        ctk.CTkLabel(self.sidebar, text=label).pack(anchor="w", padx=20)
+        combo = ctk.CTkComboBox(self.sidebar, values=COMMON_LOCATIONS, width=260)
+        combo.set(default)
+        combo.pack(pady=(0, 10), padx=20)
+        return combo
 
-        # Validation Logic
-        if not all([name, plate, origin, dest, seats]):
-            messagebox.showwarning("Missing Info", "All fields are required!")
-            return
-
-        if origin.lower() == dest.lower():
-            messagebox.showerror("Route Error", "Origin and Destination cannot be the same place.")
-            return
-
-        if not seats.isdigit():
-            messagebox.showerror("Format Error", "Seats must be a number.")
-            return
-
-        # Add to local list
-        self.available_rides.append({
-            "name": name, "plate": plate, "from": origin, 
-            "to": dest, "time": self.ent_time.get(), 
-            "seats": int(seats), "status": "Active"
-        })
-        self.refresh_table()
-        messagebox.showinfo("Success", f"Carpool from {origin} to {dest} is now live!")
-
-    def toggle_status(self):
+    # ---------- Actions ----------
+    def selected_index(self):
+        """Return the index of the selected row, or None if nothing is selected."""
         selected = self.tree.selection()
-        if not selected: return
-        idx = self.tree.index(selected)
-        self.available_rides[idx]["status"] = "On-Hold" if self.available_rides[idx]["status"] == "Active" else "Active"
-        self.refresh_table()
+        if not selected:
+            messagebox.showinfo("No Ride Selected", "Please select a ride from the table first.")
+            return None
+        return self.tree.index(selected[0])
 
-    def refresh_table(self):
-        for item in self.tree.get_children(): self.tree.delete(item)
-        for r in self.available_rides:
-            self.tree.insert("", "end", values=(r["name"], r["plate"], r["from"], r["to"], r["time"], r["seats"], r["status"]))
+    def add_ride(self):
+        try:
+            ride = self.manager.add_ride(
+                driver=self.ent_name.get(), plate=self.ent_plate.get(),
+                origin=self.cb_origin.get(), destination=self.cb_dest.get(),
+                time=self.ent_time.get(), seats=self.ent_seats.get(),
+            )
+        except RideError as e:
+            messagebox.showwarning(e.title, e.message)
+            return
+        self.refresh_table()
+        messagebox.showinfo("Success", f"Carpool from {ride.origin} to {ride.destination} is now live!")
 
     def book_ride(self):
-        selected = self.tree.selection()
-        if not selected: return
-        idx = self.tree.index(selected)
-        ride = self.available_rides[idx]
-        if ride["status"] == "Active" and ride["seats"] > 0:
-            ride["seats"] -= 1
-            self.refresh_table()
-            messagebox.showinfo("Booked", "Seat confirmed. Happy Journey!")
-        else:
-            messagebox.showwarning("Unavailable", "This ride is full or currently on hold.")
+        idx = self.selected_index()
+        if idx is None:
+            return
+        try:
+            ride = self.manager.book_seat(idx)
+        except RideError as e:
+            messagebox.showwarning(e.title, e.message)
+            return
+        self.refresh_table(select=idx)
+        extra = " That was the last seat." if ride.seats == 0 else ""
+        messagebox.showinfo("Booked", f"Seat confirmed. Happy Journey!{extra}")
+
+    def toggle_status(self):
+        idx = self.selected_index()
+        if idx is None:
+            return
+        try:
+            self.manager.toggle_status(idx)
+        except RideError as e:
+            messagebox.showwarning(e.title, e.message)
+            return
+        self.refresh_table(select=idx)
 
     def delete_ride(self):
-        selected = self.tree.selection()
-        if not selected: return
-        del self.available_rides[self.tree.index(selected)]
-        self.refresh_table()
+        idx = self.selected_index()
+        if idx is None:
+            return
+        ride = self.manager.rides[idx]
+        if messagebox.askyesno("Remove Ride", f"Remove {ride.driver}'s ride from "
+                               f"{ride.origin} to {ride.destination}?"):
+            self.manager.remove_ride(idx)
+            self.refresh_table()
+
+    def refresh_table(self, select=None):
+        self.tree.delete(*self.tree.get_children())
+        for ride in self.manager.rides:
+            self.tree.insert("", "end", values=ride.as_row())
+        children = self.tree.get_children()
+        if select is not None and select < len(children):
+            self.tree.selection_set(children[select])
 
     def clear_inputs(self):
-        self.ent_name.delete(0, 'end')
-        self.ent_plate.delete(0, 'end')
-        self.ent_time.delete(0, 'end')
-        self.ent_seats.delete(0, 'end')
+        for entry in (self.ent_name, self.ent_plate, self.ent_time, self.ent_seats):
+            entry.delete(0, "end")
+        self.cb_origin.set(COMMON_LOCATIONS[0])
+        self.cb_dest.set(COMMON_LOCATIONS[1])
+        self.focus()  # move focus away so the placeholder text comes back
+
 
 if __name__ == "__main__":
-    app = ElitePoolApp()
+    app = EcoRideApp()
     app.mainloop()
